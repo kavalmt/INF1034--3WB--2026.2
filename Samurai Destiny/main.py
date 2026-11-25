@@ -182,6 +182,89 @@ animacao = parado        # qual lista de quadros esta sendo mostrada
 quadro_atual = 0         # qual quadro da lista aparece agora
 contador = 0             # conta as voltas do loop para trocar de quadro
 
+# ENTREGA 3: sprites dos inimigos
+# Recorta a sprite sheet de um inimigo e aumenta cada quadro "escala" vezes
+def cortar_inimigo(caminho, largura, altura, escala):
+    imagem = pygame.image.load(caminho).convert_alpha()
+    quantidade = imagem.get_width() // largura
+    quadros = []
+    for i in range(quantidade):
+        quadro = imagem.subsurface((i * largura, 0, largura, altura))
+        quadro = pygame.transform.scale(quadro, (largura * escala, altura * escala))
+        quadros.append(quadro)
+    return quadros
+
+
+kitsune_andar = cortar_inimigo("Samurai Destiny/Mobs/Kitsune/kitsune walk with outline.png", 48, 32, 4)
+kitsune_ataque = cortar_inimigo("Samurai Destiny/Mobs/Kitsune/kitsune attack with outline.png", 48, 32, 4)
+kitsune_morte = cortar_inimigo("Samurai Destiny/Mobs/Kitsune/kitsune death with outline.png", 48, 32, 4)
+
+oni_parado = cortar_inimigo("Samurai Destiny/Mobs/Oni/Sprites/with_outline/oni_idle.png", 96, 88, 3)
+oni_andar = cortar_inimigo("Samurai Destiny/Mobs/Oni/Sprites/with_outline/oni_walk.png", 96, 88, 3)
+oni_ataque = cortar_inimigo("Samurai Destiny/Mobs/Oni/Sprites/with_outline/oni_attack.png", 96, 88, 3)
+oni_dano = cortar_inimigo("Samurai Destiny/Mobs/Oni/Sprites/with_outline/oni_hurt.png", 96, 88, 3)
+oni_morte = cortar_inimigo("Samurai Destiny/Mobs/Oni/Sprites/with_outline/oni_death.png", 96, 88, 3)
+
+tengu_voar = cortar_inimigo("Samurai Destiny/Mobs/Tengu/FLYING.png", 81, 71, 3)
+tengu_ataque = cortar_inimigo("Samurai Destiny/Mobs/Tengu/ATTACK.png", 81, 71, 3)
+tengu_morte = cortar_inimigo("Samurai Destiny/Mobs/Tengu/DEATH.png", 81, 71, 3)
+
+# ENTREGA 3: informacoes de cada tipo de inimigo
+# - parado, andar, ataque, dano, morte: listas de quadros (None = nao tem essa animacao)
+# - vida: quantos golpes precisa para morrer
+# - largura, altura: tamanho do corpo (retangulo da colisao)
+# - ajuste_x, ajuste_y: onde o corpo fica dentro da imagem (a imagem e maior que o corpo)
+# - largura_imagem: largura do quadro ja aumentado
+# - olha_direita: para qual lado o desenho original olha
+# - alcance: distancia do samurai em que ele comeca a atacar
+# - quadro_golpe: quadro do ataque em que o golpe acerta o samurai
+TIPOS = {
+    "kitsune": {"parado": None, "andar": kitsune_andar, "ataque": kitsune_ataque, "dano": None, "morte": kitsune_morte,
+                "vida": 1, "velocidade": 4, "largura": 76, "altura": 72,
+                "ajuste_x": 64, "ajuste_y": 28, "largura_imagem": 192, "olha_direita": True,
+                "alcance": 100, "quadro_golpe": 3},
+    "oni": {"parado": oni_parado, "andar": oni_andar, "ataque": oni_ataque, "dano": oni_dano, "morte": oni_morte,
+            "vida": 2, "velocidade": 2, "largura": 84, "altura": 135,
+            "ajuste_x": 66, "ajuste_y": 126, "largura_imagem": 288, "olha_direita": True,
+            "alcance": 150, "quadro_golpe": 5},
+    "tengu": {"parado": None, "andar": tengu_voar, "ataque": tengu_ataque, "dano": None, "morte": tengu_morte,
+              "vida": 1, "velocidade": 3, "largura": 90, "altura": 135,
+              "ajuste_x": 75, "ajuste_y": 45, "largura_imagem": 243, "olha_direita": False,
+              "alcance": 60, "quadro_golpe": 5},
+}
+
+CHAO_Y = 10 * TAMANHO_TILE   # o chao do mapa comeca na linha 10 (y = 960)
+
+
+# ENTREGA 3: cria um inimigo novo (fora da tela) e devolve um dicionario com os dados dele
+def criar_inimigo(tipo):
+    dados = TIPOS[tipo]
+    corpo = pygame.Rect(0, 0, dados["largura"], dados["altura"])
+    if tipo == "tengu":
+        # o tengu aparece em cima, numa posicao aleatoria
+        corpo.centerx = random.randint(200, LARGURA - 200)
+        corpo.bottom = 0
+    else:
+        # kitsune e oni aparecem no chao, pela esquerda ou pela direita
+        corpo.bottom = CHAO_Y
+        if random.randint(0, 1) == 0:
+            corpo.right = 0
+        else:
+            corpo.left = LARGURA
+    inimigo = {"tipo": tipo, "corpo": corpo, "estado": "andando", "vida": dados["vida"],
+               "quadro": 0, "contador": 0, "olhando_direita": True, "remover": False}
+    return inimigo
+
+
+# ENTREGA 3: lista de inimigos e sistema de ondas
+inimigos = []              # inimigos que estao na tela
+onda = 1                   # onda atual (o jogo tem 5 ondas)
+inimigos_para_criar = 4    # quantos inimigos ainda vao aparecer nesta onda
+tempo_criar = 0            # conta as voltas do loop para criar o proximo inimigo
+
+# ENTREGA 3: perdeu o jogo (vira True quando um inimigo acerta o samurai)
+game_over = False
+
 #Jogo em si 
 rodando = True
 while rodando:
@@ -208,6 +291,12 @@ while rodando:
             if evento.button == 1 and not atacando:
                 atacando = True
                 ataque_para_cima = False
+
+    # ENTREGA 3: se perdeu, o jogo para (nada mais se mexe)
+    if game_over:
+        pygame.display.update()
+        relogio.tick(60)
+        continue   # pula o resto do loop
 
     # ENTREGA 1: movimento (A/D ou setas)
     # teclas apertadas A D 
@@ -298,6 +387,91 @@ while rodando:
             if atacando:
                 atacando = False
             
+    # ENTREGA 3: ondas - crio um inimigo novo de tempos em tempos
+    tempo_criar = tempo_criar + 1
+    intervalo = 150 - onda * 20      # a cada onda, os inimigos aparecem mais rapido
+    if inimigos_para_criar > 0 and tempo_criar >= intervalo:
+        tempo_criar = 0
+        inimigos_para_criar = inimigos_para_criar - 1
+        # sorteio o tipo (o tengu so aparece a partir da onda 2)
+        if onda >= 2 and random.randint(1, 4) == 1:
+            tipo = "tengu"
+        elif random.randint(1, 3) == 1:
+            tipo = "oni"
+        else:
+            tipo = "kitsune"
+        inimigos.append(criar_inimigo(tipo))
+
+    # Quando todos os inimigos da onda apareceram e morreram, passo para a proxima
+    if inimigos_para_criar == 0 and len(inimigos) == 0 and onda < 5:
+        onda = onda + 1
+        inimigos_para_criar = 2 + onda * 2    # cada onda tem mais inimigos
+
+    # ENTREGA 3: movimento, ataque e animacao de cada inimigo
+    for inimigo in inimigos:
+        dados = TIPOS[inimigo["tipo"]]
+        corpo = inimigo["corpo"]
+        velocidade_inimigo = dados["velocidade"] + (onda - 1) // 2   # mais rapido nas ondas finais
+        distancia = abs(samurai.centerx - corpo.centerx)              # distancia ate o samurai
+
+        if inimigo["estado"] == "andando":
+            # olha para o lado do samurai e anda (ou voa) ate ele
+            inimigo["olhando_direita"] = samurai.centerx > corpo.centerx
+            if corpo.centerx < samurai.centerx - 10:
+                corpo.x = corpo.x + velocidade_inimigo
+            elif corpo.centerx > samurai.centerx + 10:
+                corpo.x = corpo.x - velocidade_inimigo
+
+            if inimigo["tipo"] == "tengu":
+                # o tengu desce ate ficar na altura da cabeca do samurai
+                altura_alvo = samurai.top + 20
+                if corpo.bottom < altura_alvo:
+                    corpo.y = corpo.y + velocidade_inimigo
+                chegou = distancia < dados["alcance"] and corpo.bottom >= altura_alvo - 5
+            else:
+                chegou = distancia < dados["alcance"]
+
+            # chegou perto: comeca a atacar
+            if chegou:
+                inimigo["estado"] = "atacando"
+                inimigo["quadro"] = 0
+                inimigo["contador"] = 0
+
+        # ENTREGA 3: colisao do inimigo com o samurai - no quadro do golpe, se estiver perto, perdeu
+        if inimigo["estado"] == "atacando" and inimigo["quadro"] == dados["quadro_golpe"]:
+            if distancia < dados["alcance"] + 20:
+                game_over = True
+
+        # escolho a animacao de acordo com o estado
+        if inimigo["estado"] == "andando":
+            lista = dados["andar"]
+        elif inimigo["estado"] == "atacando":
+            lista = dados["ataque"]
+        elif inimigo["estado"] == "dano":
+            lista = dados["dano"]
+        elif inimigo["estado"] == "parado":
+            lista = dados["parado"]
+        else:
+            lista = dados["morte"]
+
+        # passo para o proximo quadro a cada 6 voltas do loop
+        inimigo["contador"] = inimigo["contador"] + 1
+        if inimigo["contador"] >= 6:
+            inimigo["contador"] = 0
+            inimigo["quadro"] = inimigo["quadro"] + 1
+            if inimigo["quadro"] >= len(lista):
+                if inimigo["estado"] == "andando":
+                    inimigo["quadro"] = 0                 # andar fica repetindo
+                elif inimigo["estado"] == "morrendo":
+                    inimigo["quadro"] = len(lista) - 1
+                    inimigo["remover"] = True             # acabou a morte: sai do jogo
+                elif inimigo["estado"] == "atacando" and dados["parado"] != None:
+                    inimigo["estado"] = "parado"          # oni: descansa um pouco depois de atacar
+                    inimigo["quadro"] = 0
+                else:
+                    inimigo["estado"] = "andando"         # acabou o ataque, o dano ou o descanso: volta a andar
+                    inimigo["quadro"] = 0
+
     # ENTREGA 2: animacoes do cenario
     # Nuvens andam devagar para a esquerda; quando andam uma tela inteira, voltam
     nuvem_x = nuvem_x - 0.4
@@ -365,6 +539,51 @@ while rodando:
         else:
             area_golpe = pygame.Rect(meio_x - 140, desenho_y + 150, 100, 90)
 
+        # ENTREGA 3: colisao do golpe com o inimigo
+        for inimigo in inimigos:
+            pode_levar_golpe = inimigo["estado"] == "andando" or inimigo["estado"] == "atacando" or inimigo["estado"] == "parado"
+            # o tengu so morre com o golpe para cima; kitsune e oni so com o golpe para o lado
+            if inimigo["tipo"] == "tengu":
+                golpe_certo = ataque_para_cima
+            else:
+                golpe_certo = not ataque_para_cima
+            if pode_levar_golpe and golpe_certo and area_golpe.colliderect(inimigo["corpo"]):
+                inimigo["vida"] = inimigo["vida"] - 1
+                inimigo["quadro"] = 0
+                inimigo["contador"] = 0
+                if inimigo["vida"] > 0:
+                    inimigo["estado"] = "dano"            # oni: primeiro golpe
+                else:
+                    inimigo["estado"] = "morrendo"        # toca a animacao de morte e depois sai do jogo
+
+    # ENTREGA 3: tiro da lista os inimigos que morreram
+    inimigos_vivos = []
+    for inimigo in inimigos:
+        if not inimigo["remover"]:
+            inimigos_vivos.append(inimigo)
+    inimigos = inimigos_vivos
+
+    # ENTREGA 3: desenhar os inimigos
+    for inimigo in inimigos:
+        dados = TIPOS[inimigo["tipo"]]
+        if inimigo["estado"] == "andando":
+            lista = dados["andar"]
+        elif inimigo["estado"] == "atacando":
+            lista = dados["ataque"]
+        elif inimigo["estado"] == "dano":
+            lista = dados["dano"]
+        elif inimigo["estado"] == "parado":
+            lista = dados["parado"]
+        else:
+            lista = dados["morte"]
+        imagem = lista[inimigo["quadro"]]
+        ajuste_x = dados["ajuste_x"]
+        # se ele olha para o lado contrario do desenho original, espelho a imagem
+        if inimigo["olhando_direita"] != dados["olha_direita"]:
+            imagem = pygame.transform.flip(imagem, True, False)
+            ajuste_x = dados["largura_imagem"] - dados["ajuste_x"] - dados["largura"]
+        tela.blit(imagem, (inimigo["corpo"].x - ajuste_x, inimigo["corpo"].y - dados["ajuste_y"]))
+
     # ENTREGA 2: petalas caindo
     # Petalas caindo (desenho por ultimo, para ficarem na frente de tudo)
     contador_petala = contador_petala + 1
@@ -385,4 +604,4 @@ while rodando:
     pygame.display.update()
     relogio.tick(60)   # o jogo roda a 60 quadros por segundo
 
-pygame.quit()
+pygame.quit()
