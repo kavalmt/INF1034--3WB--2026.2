@@ -1,5 +1,6 @@
 import pygame
 import random
+import os
 
 pygame.init()
 
@@ -218,19 +219,20 @@ tengu_morte = cortar_inimigo("Samurai Destiny/Mobs/Tengu/DEATH.png", 81, 71, 3)
 # - olha_direita: para qual lado o desenho original olha
 # - alcance: distancia do samurai em que ele comeca a atacar
 # - quadro_golpe: quadro do ataque em que o golpe acerta o samurai
+# - pontos: quantos pontos o jogador ganha ao matar (G3)
 TIPOS = {
     "kitsune": {"parado": None, "andar": kitsune_andar, "ataque": kitsune_ataque, "dano": None, "morte": kitsune_morte,
                 "vida": 1, "velocidade": 4, "largura": 76, "altura": 72,
                 "ajuste_x": 64, "ajuste_y": 28, "largura_imagem": 192, "olha_direita": True,
-                "alcance": 100, "quadro_golpe": 3},
+                "alcance": 100, "quadro_golpe": 3, "pontos": 10},
     "oni": {"parado": oni_parado, "andar": oni_andar, "ataque": oni_ataque, "dano": oni_dano, "morte": oni_morte,
             "vida": 2, "velocidade": 2, "largura": 84, "altura": 135,
             "ajuste_x": 66, "ajuste_y": 126, "largura_imagem": 288, "olha_direita": True,
-            "alcance": 150, "quadro_golpe": 5},
+            "alcance": 150, "quadro_golpe": 5, "pontos": 20},
     "tengu": {"parado": None, "andar": tengu_voar, "ataque": tengu_ataque, "dano": None, "morte": tengu_morte,
               "vida": 1, "velocidade": 3, "largura": 90, "altura": 135,
               "ajuste_x": 75, "ajuste_y": 45, "largura_imagem": 243, "olha_direita": False,
-              "alcance": 60, "quadro_golpe": 5},
+              "alcance": 60, "quadro_golpe": 5, "pontos": 15},
 }
 
 CHAO_Y = 10 * TAMANHO_TILE   # o chao do mapa comeca na linha 10 (y = 960)
@@ -265,6 +267,63 @@ tempo_criar = 0            # conta as voltas do loop para criar o proximo inimig
 # ENTREGA 3: perdeu o jogo (vira True quando um inimigo acerta o samurai)
 game_over = False
 
+# G3: telas do jogo
+# "titulo" = tela inicial, "jogando" = partida, "nome" = digitar o nome no fim, "ranking" = mostra o ranking
+estado_jogo = "titulo"
+vitoria = False          # True se sobreviveu as 5 ondas
+tela_final = None        # copia da tela no momento em que o jogo acabou (fica no fundo da tela de fim)
+
+# G3: pontuacao
+pontos = 0
+
+# G3: fontes (Yuji Syuku)
+CAMINHO_FONTE = "Samurai Destiny/Fonte/Yuji_Syuku/YujiSyuku-Regular.ttf"
+fonte_titulo = pygame.font.Font(CAMINHO_FONTE, 170)
+fonte_media = pygame.font.Font(CAMINHO_FONTE, 70)
+fonte_pequena = pygame.font.Font(CAMINHO_FONTE, 48)
+fonte_credito = pygame.font.Font(CAMINHO_FONTE, 30)
+
+VERMELHO = (200, 16, 46)
+BRANCO = (255, 255, 255)
+DOURADO = (255, 214, 120)
+PRETO = (0, 0, 0)
+
+
+# G3: escreve um texto com sombra preta atras (para aparecer em cima de qualquer fundo)
+# se x for None, o texto fica centralizado
+def escrever(texto, fonte, cor, x, y):
+    imagem = fonte.render(texto, True, cor)
+    sombra = fonte.render(texto, True, PRETO)
+    if x == None:
+        x = LARGURA // 2 - imagem.get_width() // 2
+    tela.blit(sombra, (x + 4, y + 4))
+    tela.blit(imagem, (x, y))
+
+
+# G3: ranking salvo no ranking.txt (cada linha: nome;pontos)
+ARQUIVO_RANKING = "Samurai Destiny/ranking.txt"
+LETRAS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 "   # letras que pode digitar no nome
+nome_jogador = ""
+
+
+def ler_ranking():
+    ranking = []
+    if os.path.exists(ARQUIVO_RANKING):
+        arquivo = open(ARQUIVO_RANKING, "r")
+        for linha in arquivo.readlines():
+            partes = linha.strip().split(";")
+            if len(partes) == 2:
+                ranking.append([int(partes[1]), partes[0]])   # [pontos, nome]
+        arquivo.close()
+    ranking.sort(reverse=True)    # maior pontuacao primeiro
+    return ranking
+
+
+def salvar_no_ranking(nome, pontos_jogador):
+    arquivo = open(ARQUIVO_RANKING, "a")    # "a" = acrescenta no fim do arquivo
+    arquivo.write(nome + ";" + str(pontos_jogador) + "\n")
+    arquivo.close()
+
 #Jogo em si 
 rodando = True
 while rodando:
@@ -277,23 +336,101 @@ while rodando:
         if evento.type == pygame.KEYDOWN:
             if evento.key == pygame.K_ESCAPE:
                 rodando = False
+
+            # G3: na tela de titulo, ENTER comeca o jogo
+            if estado_jogo == "titulo" and evento.key == pygame.K_RETURN:
+                estado_jogo = "jogando"
+
+            # G3: no fim do jogo, digito o nome (ENTER salva no ranking)
+            elif estado_jogo == "nome":
+                if evento.key == pygame.K_RETURN and nome_jogador != "":
+                    salvar_no_ranking(nome_jogador, pontos)
+                    estado_jogo = "ranking"
+                elif evento.key == pygame.K_BACKSPACE:
+                    nome_jogador = nome_jogador[:-1]      # apaga a ultima letra
+                elif evento.unicode in LETRAS and evento.unicode != "" and len(nome_jogador) < 12:
+                    nome_jogador = nome_jogador + evento.unicode
+
+            # G3: na tela do ranking, R reinicia o jogo (volta tudo para o comeco)
+            elif estado_jogo == "ranking" and evento.key == pygame.K_r:
+                samurai.x = 800
+                samurai.y = 873
+                samurai_vel_y = 0
+                olhando_direita = True
+                atacando = False
+                animacao = parado
+                quadro_atual = 0
+                contador = 0
+                inimigos = []
+                onda = 1
+                inimigos_para_criar = 4
+                tempo_criar = 0
+                pontos = 0
+                game_over = False
+                vitoria = False
+                nome_jogador = ""
+                fundo_atual = 0
+                tempo_fundo = 0
+                estado_jogo = "jogando"
             # ENTREGA 2: ataques (espaco, clique, seta para cima ou W)
  #Espaco: comeca o ataque (se ja nao estiver atacando)
-            if evento.key == pygame.K_SPACE and not atacando:
+            if evento.key == pygame.K_SPACE and not atacando and estado_jogo == "jogando":
                 atacando = True
                 ataque_para_cima = False
             # Seta para cima ou W: ataque para cima
-            if (evento.key == pygame.K_UP or evento.key == pygame.K_w) and not atacando:
+            if (evento.key == pygame.K_UP or evento.key == pygame.K_w) and not atacando and estado_jogo == "jogando":
                 atacando = True
                 ataque_para_cima = True
         # Clique com o botao esquerdo do mouse tambem ataca
         if evento.type == pygame.MOUSEBUTTONDOWN:
-            if evento.button == 1 and not atacando:
+            if evento.button == 1 and not atacando and estado_jogo == "jogando":
                 atacando = True
                 ataque_para_cima = False
 
-    # ENTREGA 3: se perdeu, o jogo para (nada mais se mexe)
-    if game_over:
+    # G3: tela de titulo (o cenario continua animado no fundo)
+    if estado_jogo == "titulo":
+        nuvem_x = nuvem_x - 0.4
+        if nuvem_x <= -LARGURA:
+            nuvem_x = nuvem_x + LARGURA
+        desenhar_cenario(tela, 0)
+        escrever("Samurai Destiny", fonte_titulo, VERMELHO, None, 260)
+        escrever("Aperte ENTER", fonte_media, BRANCO, None, 560)
+        escrever("A/D: andar    ESPACO ou clique: golpe    W ou seta para cima: golpe para cima",
+                 fonte_credito, BRANCO, None, 700)
+        escrever("Creditos: samurai e tengu - Mattz Art | kitsune - hanguyen-lisa | fonte Yuji Syuku (Google Fonts)",
+                 fonte_credito, BRANCO, None, 1010)
+        pygame.display.update()
+        relogio.tick(60)
+        continue   # pula o resto do loop
+
+    # ENTREGA 3 + G3: se perdeu ou venceu, guardo a tela e vou para a tela de fim
+    if estado_jogo == "jogando" and (game_over or vitoria):
+        tela_final = tela.copy()
+        estado_jogo = "nome"
+
+    # G3: telas de fim (digitar o nome e ranking)
+    if estado_jogo == "nome" or estado_jogo == "ranking":
+        tela.blit(tela_final, (0, 0))
+        escuro = pygame.Surface((LARGURA, ALTURA))
+        escuro.set_alpha(150)               # camada preta meio transparente por cima do jogo
+        tela.blit(escuro, (0, 0))
+        if vitoria:
+            escrever("VITORIA!", fonte_titulo, DOURADO, None, 90)
+        else:
+            escrever("GAME OVER", fonte_titulo, VERMELHO, None, 90)
+        escrever("Pontos: " + str(pontos), fonte_media, BRANCO, None, 320)
+
+        if estado_jogo == "nome":
+            escrever("Digite seu nome e aperte ENTER:", fonte_pequena, BRANCO, None, 480)
+            escrever(nome_jogador + "_", fonte_media, DOURADO, None, 560)
+        else:
+            escrever("RANKING", fonte_media, DOURADO, None, 440)
+            ranking = ler_ranking()
+            for i in range(len(ranking)):
+                if i < 5:                    # mostro so os 5 melhores
+                    linha_texto = str(i + 1) + ".  " + ranking[i][1] + "  -  " + str(ranking[i][0])
+                    escrever(linha_texto, fonte_pequena, BRANCO, None, 540 + i * 70)
+            escrever("Aperte R para jogar de novo", fonte_pequena, BRANCO, None, 950)
         pygame.display.update()
         relogio.tick(60)
         continue   # pula o resto do loop
@@ -403,9 +540,12 @@ while rodando:
         inimigos.append(criar_inimigo(tipo))
 
     # Quando todos os inimigos da onda apareceram e morreram, passo para a proxima
-    if inimigos_para_criar == 0 and len(inimigos) == 0 and onda < 5:
-        onda = onda + 1
-        inimigos_para_criar = 2 + onda * 2    # cada onda tem mais inimigos
+    if inimigos_para_criar == 0 and len(inimigos) == 0:
+        if onda == 5:
+            vitoria = True                        # G3: sobreviveu as 5 ondas
+        else:
+            onda = onda + 1
+            inimigos_para_criar = 2 + onda * 2    # cada onda tem mais inimigos
 
     # ENTREGA 3: movimento, ataque e animacao de cada inimigo
     for inimigo in inimigos:
@@ -540,6 +680,8 @@ while rodando:
             area_golpe = pygame.Rect(meio_x - 140, desenho_y + 150, 100, 90)
 
         # ENTREGA 3: colisao do golpe com o inimigo
+        # G3 (bug corrigido): o golpe so acerta a partir do quadro 4, quando a espada corta de verdade
+        # (antes acertava ja nos quadros em que o samurai so esta se preparando)
         for inimigo in inimigos:
             pode_levar_golpe = inimigo["estado"] == "andando" or inimigo["estado"] == "atacando" or inimigo["estado"] == "parado"
             # o tengu so morre com o golpe para cima; kitsune e oni so com o golpe para o lado
@@ -547,7 +689,7 @@ while rodando:
                 golpe_certo = ataque_para_cima
             else:
                 golpe_certo = not ataque_para_cima
-            if pode_levar_golpe and golpe_certo and area_golpe.colliderect(inimigo["corpo"]):
+            if quadro_atual >= 4 and pode_levar_golpe and golpe_certo and area_golpe.colliderect(inimigo["corpo"]):
                 inimigo["vida"] = inimigo["vida"] - 1
                 inimigo["quadro"] = 0
                 inimigo["contador"] = 0
@@ -555,6 +697,7 @@ while rodando:
                     inimigo["estado"] = "dano"            # oni: primeiro golpe
                 else:
                     inimigo["estado"] = "morrendo"        # toca a animacao de morte e depois sai do jogo
+                    pontos = pontos + TIPOS[inimigo["tipo"]]["pontos"]   # G3: ganha os pontos do inimigo
 
     # ENTREGA 3: tiro da lista os inimigos que morreram
     inimigos_vivos = []
@@ -601,7 +744,11 @@ while rodando:
     if contador_petala >= 6:
         contador_petala = 0
 
+    # G3: pontuacao e onda na tela
+    escrever("Pontos: " + str(pontos), fonte_pequena, BRANCO, 40, 24)
+    escrever("Onda " + str(onda) + "/5", fonte_pequena, BRANCO, LARGURA - 320, 24)
+
     pygame.display.update()
     relogio.tick(60)   # o jogo roda a 60 quadros por segundo
 
-pygame.quit()
+pygame.quit()
